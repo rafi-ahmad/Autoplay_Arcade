@@ -1,0 +1,384 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>SNAKE // AUTOPLAY</title>
+<style>
+  :root{
+    --bg: #05140a;
+    --phosphor: #39ff6a;
+    --phosphor-dim: #146b2c;
+    --amber: #ffb000;
+    --red: #ff3b3b;
+    --grid: #0c2416;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    height:100%;
+    margin:0;
+    background:var(--bg);
+    font-family:'Courier New', monospace;
+    color:var(--phosphor);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    overflow:hidden;
+  }
+  .crt{
+    position:relative;
+    padding:28px;
+    border:2px solid var(--phosphor-dim);
+    border-radius:6px;
+    background:radial-gradient(ellipse at center, #08210f 0%, #030d06 100%);
+    box-shadow: 0 0 40px rgba(57,255,106,0.15), inset 0 0 60px rgba(0,0,0,0.6);
+  }
+  .crt::before{
+    content:"";
+    position:absolute;
+    inset:0;
+    pointer-events:none;
+    background:repeating-linear-gradient(
+      to bottom,
+      rgba(0,0,0,0.15) 0px,
+      rgba(0,0,0,0.15) 1px,
+      transparent 2px,
+      transparent 3px
+    );
+    border-radius:6px;
+    mix-blend-mode:multiply;
+  }
+  .titlebar{
+    display:flex;
+    justify-content:space-between;
+    align-items:baseline;
+    margin-bottom:12px;
+    letter-spacing:2px;
+    font-size:13px;
+    color:var(--phosphor-dim);
+  }
+  .titlebar b{
+    color:var(--phosphor);
+    text-shadow:0 0 8px var(--phosphor);
+  }
+  canvas{
+    display:block;
+    background:var(--bg);
+    image-rendering:pixelated;
+    border:1px solid var(--phosphor-dim);
+  }
+  .hud{
+    display:flex;
+    justify-content:space-between;
+    margin-top:14px;
+    font-size:13px;
+    letter-spacing:1px;
+  }
+  .hud span{ color:var(--phosphor-dim); }
+  .hud b{ color:var(--amber); text-shadow:0 0 6px var(--amber); }
+  .controls{
+    margin-top:16px;
+    display:flex;
+    gap:10px;
+    justify-content:center;
+    flex-wrap:wrap;
+  }
+  button{
+    font-family:inherit;
+    background:transparent;
+    border:1px solid var(--phosphor-dim);
+    color:var(--phosphor);
+    padding:8px 16px;
+    letter-spacing:1.5px;
+    font-size:12px;
+    cursor:pointer;
+    border-radius:3px;
+    transition:all .15s ease;
+  }
+  button:hover{
+    background:var(--phosphor);
+    color:#04140a;
+    box-shadow:0 0 12px var(--phosphor);
+  }
+  button.active{
+    background:var(--phosphor);
+    color:#04140a;
+    box-shadow:0 0 14px var(--phosphor);
+  }
+  .hint{
+    margin-top:10px;
+    text-align:center;
+    font-size:11px;
+    color:var(--phosphor-dim);
+    letter-spacing:1px;
+  }
+  .blink{ animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink{ 50%{ opacity:0; } }
+</style>
+</head>
+<body>
+
+<div class="crt">
+  <div class="titlebar">
+    <span>SYS://<b>SNAKE</b>_v1.0</span>
+    <span id="modeLabel">MODE: <b>MANUAL</b></span>
+  </div>
+  <canvas id="game" width="400" height="400"></canvas>
+  <div class="hud">
+    <span>SCORE <b id="score">0</b></span>
+    <span>BEST <b id="best">0</b></span>
+    <span id="status">READY<span class="blink">_</span></span>
+  </div>
+  <div class="controls">
+    <button id="aiToggle">🤖 AI: OFF</button>
+    <button id="restart">⟲ RESTART</button>
+    <button id="speedBtn">⚡ SPEED: NORMAL</button>
+  </div>
+  <div class="hint">ARROW KEYS / WASD TO MOVE · SPACE TO TOGGLE AI</div>
+</div>
+
+<script>
+(function(){
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const COLS = 20, ROWS = 20;
+  const CELL = canvas.width / COLS;
+
+  const scoreEl = document.getElementById('score');
+  const bestEl = document.getElementById('best');
+  const statusEl = document.getElementById('status');
+  const modeLabel = document.getElementById('modeLabel');
+  const aiToggle = document.getElementById('aiToggle');
+  const restartBtn = document.getElementById('restart');
+  const speedBtn = document.getElementById('speedBtn');
+
+  let best = parseInt(localStorage.getItem('snakeBest') || '0', 10);
+  bestEl.textContent = best;
+
+  let snake, dir, nextDir, food, score, alive, aiOn, tickMs, timer;
+  const speeds = [ {label:'SLOW', ms:160}, {label:'NORMAL', ms:100}, {label:'FAST', ms:60} ];
+  let speedIdx = 1;
+
+  function reset(){
+    snake = [ {x:10,y:10}, {x:9,y:10}, {x:8,y:10} ];
+    dir = {x:1,y:0};
+    nextDir = {x:1,y:0};
+    score = 0;
+    alive = true;
+    placeFood();
+    scoreEl.textContent = score;
+    statusEl.innerHTML = 'RUNNING<span class="blink">_</span>';
+    if(timer) clearInterval(timer);
+    timer = setInterval(tick, speeds[speedIdx].ms);
+    draw();
+  }
+
+  function placeFood(){
+    let free = [];
+    for(let x=0;x<COLS;x++) for(let y=0;y<ROWS;y++){
+      if(!snake.some(s=>s.x===x && s.y===y)) free.push({x,y});
+    }
+    food = free[Math.floor(Math.random()*free.length)];
+  }
+
+  function tick(){
+    if(!alive) return;
+    if(aiOn){
+      const move = computeAiMove();
+      if(move) nextDir = move;
+    }
+    dir = nextDir;
+    const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+
+    // wrap-free walls: collision on edges
+    if(head.x < 0 || head.x >= COLS || head.y < 0 || head.y >= ROWS || snake.some(s=>s.x===head.x && s.y===head.y)){
+      gameOver();
+      return;
+    }
+
+    snake.unshift(head);
+    if(head.x === food.x && head.y === food.y){
+      score++;
+      scoreEl.textContent = score;
+      if(score > best){
+        best = score;
+        bestEl.textContent = best;
+        localStorage.setItem('snakeBest', best);
+      }
+      placeFood();
+    } else {
+      snake.pop();
+    }
+    draw();
+  }
+
+  function gameOver(){
+    alive = false;
+    clearInterval(timer);
+    statusEl.innerHTML = 'GAME OVER — press RESTART';
+  }
+
+  function draw(){
+    ctx.fillStyle = '#05140a';
+    ctx.fillRect(0,0,canvas.width,canvas.height);
+
+    // grid
+    ctx.strokeStyle = 'rgba(20,107,44,0.25)';
+    ctx.lineWidth = 1;
+    for(let i=0;i<=COLS;i++){
+      ctx.beginPath(); ctx.moveTo(i*CELL,0); ctx.lineTo(i*CELL,canvas.height); ctx.stroke();
+    }
+    for(let j=0;j<=ROWS;j++){
+      ctx.beginPath(); ctx.moveTo(0,j*CELL); ctx.lineTo(canvas.width,j*CELL); ctx.stroke();
+    }
+
+    // food
+    ctx.fillStyle = '#ff3b3b';
+    ctx.shadowColor = '#ff3b3b';
+    ctx.shadowBlur = 10;
+    ctx.fillRect(food.x*CELL+3, food.y*CELL+3, CELL-6, CELL-6);
+    ctx.shadowBlur = 0;
+
+    // snake
+    snake.forEach((s,i)=>{
+      ctx.fillStyle = i===0 ? '#8fffb0' : '#39ff6a';
+      ctx.shadowColor = '#39ff6a';
+      ctx.shadowBlur = i===0 ? 8 : 3;
+      ctx.fillRect(s.x*CELL+1, s.y*CELL+1, CELL-2, CELL-2);
+    });
+    ctx.shadowBlur = 0;
+  }
+
+  // --- AI: BFS pathfind to food; fall back to safest move (longest-open-space) ---
+  function computeAiMove(){
+    const head = snake[0];
+    const path = bfs(head, food);
+    if(path && path.length > 0){
+      // Only take the BFS-to-food move if it doesn't trap the snake:
+      // simulate and check that after eating, tail-reachable space still exists.
+      if(isSafeFollowUp(path[0])) return path[0];
+    }
+    // fallback: choose the neighbor with the most reachable free space (survival move)
+    return safestMove(head);
+  }
+
+  function neighbors(p){
+    return [ {x:p.x+1,y:p.y}, {x:p.x-1,y:p.y}, {x:p.x,y:p.y+1}, {x:p.x,y:p.y-1} ];
+  }
+
+  function inBounds(p){
+    return p.x>=0 && p.x<COLS && p.y>=0 && p.y<ROWS;
+  }
+
+  function bfs(start, goal){
+    const occupied = new Set(snake.slice(0,-1).map(s=>s.x+','+s.y)); // tail will move away
+    const cameFromDir = new Map();
+    const visited = new Set([start.x+','+start.y]);
+    const queue = [start];
+    let found = false;
+    while(queue.length){
+      const cur = queue.shift();
+      if(cur.x===goal.x && cur.y===goal.y){ found = true; break; }
+      for(const n of neighbors(cur)){
+        const key = n.x+','+n.y;
+        if(!inBounds(n) || visited.has(key) || occupied.has(key)) continue;
+        visited.add(key);
+        cameFromDir.set(key, {from:cur, dir:{x:n.x-cur.x,y:n.y-cur.y}});
+        queue.push(n);
+      }
+    }
+    if(!found) return null;
+    // reconstruct path of directions from start to goal
+    let steps = [];
+    let curKey = goal.x+','+goal.y;
+    while(curKey !== start.x+','+start.y){
+      const info = cameFromDir.get(curKey);
+      if(!info) return null;
+      steps.unshift(info.dir);
+      curKey = info.from.x+','+info.from.y;
+    }
+    return steps;
+  }
+
+  // rough safety check: after taking this move, is there still enough open space reachable from new head?
+  function isSafeFollowUp(move){
+    const newHead = {x: snake[0].x+move.x, y: snake[0].y+move.y};
+    if(!inBounds(newHead)) return false;
+    const willEat = newHead.x===food.x && newHead.y===food.y;
+    const bodyAfter = willEat ? [newHead,...snake] : [newHead, ...snake.slice(0,-1)];
+    const occupied = new Set(bodyAfter.slice(1).map(s=>s.x+','+s.y));
+    const reachable = floodFillCount(newHead, occupied);
+    return reachable >= Math.min(bodyAfter.length, 12); // needs reasonable breathing room
+  }
+
+  function floodFillCount(start, occupied){
+    const visited = new Set([start.x+','+start.y]);
+    const queue = [start];
+    let count = 0;
+    while(queue.length){
+      const cur = queue.shift();
+      count++;
+      if(count > 400) break;
+      for(const n of neighbors(cur)){
+        const key = n.x+','+n.y;
+        if(!inBounds(n) || visited.has(key) || occupied.has(key)) continue;
+        visited.add(key);
+        queue.push(n);
+      }
+    }
+    return count;
+  }
+
+  function safestMove(head){
+    let best = null, bestScore = -1;
+    const bodySet = new Set(snake.slice(0,-1).map(s=>s.x+','+s.y));
+    for(const d of [{x:1,y:0},{x:-1,y:0},{x:0,y:1},{x:0,y:-1}]){
+      // no reversing into self
+      if(d.x === -dir.x && d.y === -dir.y) continue;
+      const n = {x:head.x+d.x, y:head.y+d.y};
+      const key = n.x+','+n.y;
+      if(!inBounds(n) || bodySet.has(key)) continue;
+      const space = floodFillCount(n, bodySet);
+      if(space > bestScore){ bestScore = space; best = d; }
+    }
+    return best;
+  }
+
+  // --- input ---
+  document.addEventListener('keydown', (e)=>{
+    const k = e.key.toLowerCase();
+    if(k === ' '){ e.preventDefault(); toggleAi(); return; }
+    if(aiOn) return; // manual input ignored while AI drives
+    let d = null;
+    if(k==='arrowup'||k==='w') d = {x:0,y:-1};
+    else if(k==='arrowdown'||k==='s') d = {x:0,y:1};
+    else if(k==='arrowleft'||k==='a') d = {x:-1,y:0};
+    else if(k==='arrowright'||k==='d') d = {x:1,y:0};
+    if(d && !(d.x===-dir.x && d.y===-dir.y)){
+      nextDir = d;
+    }
+  });
+
+  function toggleAi(){
+    aiOn = !aiOn;
+    aiToggle.textContent = aiOn ? '🤖 AI: ON' : '🤖 AI: OFF';
+    aiToggle.classList.toggle('active', aiOn);
+    modeLabel.innerHTML = 'MODE: <b>' + (aiOn ? 'AUTOPLAY' : 'MANUAL') + '</b>';
+  }
+
+  aiToggle.addEventListener('click', toggleAi);
+  restartBtn.addEventListener('click', reset);
+  speedBtn.addEventListener('click', ()=>{
+    speedIdx = (speedIdx+1) % speeds.length;
+    speedBtn.textContent = '⚡ SPEED: ' + speeds[speedIdx].label;
+    if(alive){
+      clearInterval(timer);
+      timer = setInterval(tick, speeds[speedIdx].ms);
+    }
+  });
+
+  aiOn = false;
+  reset();
+})();
+</script>
+</body>
+</html>

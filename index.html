@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AUTOPLAY ARCADE</title>
+<style>
+  :root{
+    --bg: #050308;
+    --panel: #0d0a16;
+    --dim: #4a3a6a;
+    --text: #cfd8ff;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    margin:0;
+    min-height:100%;
+    background:
+      radial-gradient(ellipse 1200px 600px at 50% -10%, rgba(176,106,255,0.10), transparent 60%),
+      var(--bg);
+    color:var(--text);
+    font-family:'Courier New', monospace;
+  }
+  body{
+    display:flex;
+    flex-direction:column;
+    align-items:center;
+    padding:60px 20px 80px;
+  }
+  .crt-flicker::before{
+    content:"";
+    position:fixed;
+    inset:0;
+    pointer-events:none;
+    background:repeating-linear-gradient(
+      to bottom,
+      rgba(0,0,0,0.12) 0px, rgba(0,0,0,0.12) 1px,
+      transparent 2px, transparent 3px
+    );
+    mix-blend-mode:multiply;
+    z-index:5;
+  }
+  header{
+    text-align:center;
+    margin-bottom:10px;
+  }
+  .eyebrow{
+    letter-spacing:6px;
+    font-size:11px;
+    color:var(--dim);
+    margin-bottom:14px;
+  }
+  h1{
+    font-size:clamp(34px, 6vw, 58px);
+    margin:0;
+    letter-spacing:4px;
+    background:linear-gradient(90deg,#ff2e9a,#b06aff,#2ef1ff,#8fd13a,#ffa72e);
+    -webkit-background-clip:text;
+    background-clip:text;
+    color:transparent;
+    text-shadow:0 0 40px rgba(176,106,255,0.35);
+  }
+  .subtitle{
+    margin-top:14px;
+    font-size:13px;
+    color:var(--dim);
+    letter-spacing:1px;
+    max-width:520px;
+    line-height:1.7;
+  }
+  .subtitle b{ color:var(--text); }
+
+  .grid{
+    margin-top:52px;
+    display:grid;
+    grid-template-columns:repeat(auto-fit, minmax(240px, 1fr));
+    gap:22px;
+    max-width:1080px;
+    width:100%;
+  }
+
+  .card{
+    --accent: #39ff6a;
+    position:relative;
+    border:1px solid var(--dim);
+    border-radius:8px;
+    background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0));
+    padding:22px 20px 20px;
+    text-decoration:none;
+    color:var(--text);
+    display:flex;
+    flex-direction:column;
+    gap:10px;
+    overflow:hidden;
+    transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+  }
+  .card::before{
+    content:"";
+    position:absolute;
+    top:0; left:0; right:0;
+    height:2px;
+    background:var(--accent);
+    box-shadow:0 0 12px var(--accent);
+    opacity:0.85;
+  }
+  .card:hover{
+    transform:translateY(-4px);
+    border-color:var(--accent);
+    box-shadow:0 10px 34px -12px var(--accent);
+  }
+  .glyph{
+    font-size:30px;
+    filter: drop-shadow(0 0 10px var(--accent));
+  }
+  .card h2{
+    margin:0;
+    font-size:16px;
+    letter-spacing:1.5px;
+    color:var(--accent);
+    text-shadow:0 0 10px var(--accent);
+  }
+  .card p{
+    margin:0;
+    font-size:12px;
+    line-height:1.6;
+    color:#9aa3c4;
+  }
+  .tag-row{
+    margin-top:auto;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding-top:10px;
+  }
+  .ai-tag{
+    font-size:10px;
+    letter-spacing:1px;
+    color:var(--accent);
+    border:1px solid var(--accent);
+    padding:3px 8px;
+    border-radius:20px;
+    opacity:0.85;
+  }
+  .play{
+    font-size:11px;
+    letter-spacing:1.5px;
+    color:var(--text);
+  }
+  .card:hover .play::after{ content:" →"; }
+
+  footer{
+    margin-top:60px;
+    font-size:11px;
+    color:var(--dim);
+    letter-spacing:1px;
+    text-align:center;
+  }
+</style>
+</head>
+<body class="crt-flicker">
+
+<header>
+  <div class="eyebrow">SYS://ARCADE_HUB &nbsp;·&nbsp; 5 CABINETS ONLINE</div>
+  <h1>AUTOPLAY ARCADE</h1>
+  <div class="subtitle">Classic games, each with a built-in bot. Pick a cabinet — play it yourself, or flip <b>AI: ON</b> and watch it play itself.</div>
+</header>
+
+<div class="grid">
+
+  <a class="card" href="snake-ai.html" style="--accent:#39ff6a">
+    <div class="glyph">🐍</div>
+    <h2>SNAKE</h2>
+    <p>Grid-chase classic. Bot uses BFS pathfinding to the food with a flood-fill survival fallback.</p>
+    <div class="tag-row">
+      <span class="ai-tag">BFS BOT</span>
+      <span class="play">PLAY</span>
+    </div>
+  </a>
+
+  <a class="card" href="pong-ai.html" style="--accent:#2ef1ff">
+    <div class="glyph">🏓</div>
+    <h2>PONG</h2>
+    <p>Two-paddle arcade classic. CPU on the right always; flip the left paddle to AI for bot vs. bot.</p>
+    <div class="tag-row">
+      <span class="ai-tag">PREDICTIVE BOT</span>
+      <span class="play">PLAY</span>
+    </div>
+  </a>
+
+  <a class="card" href="flappy-ai.html" style="--accent:#ff2e9a">
+    <div class="glyph">🐤</div>
+    <h2>FLAPPY BIRD</h2>
+    <p>Endless pipe-dodger. Bot simulates the fall each frame and flaps to stay centered in the gap.</p>
+    <div class="tag-row">
+      <span class="ai-tag">SIM BOT</span>
+      <span class="play">PLAY</span>
+    </div>
+  </a>
+
+  <a class="card" href="tetris-ai.html" style="--accent:#b06aff">
+    <div class="glyph">🧱</div>
+    <h2>TETRIS</h2>
+    <p>Full 7-bag Tetris. Bot scores every rotation × column placement by height, holes &amp; bumpiness.</p>
+    <div class="tag-row">
+      <span class="ai-tag">HEURISTIC BOT</span>
+      <span class="play">PLAY</span>
+    </div>
+  </a>
+
+  <a class="card" href="minesweeper-ai.html" style="--accent:#8fd13a">
+    <div class="glyph">💣</div>
+    <h2>MINESWEEPER</h2>
+    <p>Logic puzzle classic. Bot deduces certain safe cells &amp; mines, guesses lowest-risk when stuck.</p>
+    <div class="tag-row">
+      <span class="ai-tag">SOLVER BOT</span>
+      <span class="play">PLAY</span>
+    </div>
+  </a>
+
+</div>
+
+<footer>ALL GAMES RUN CLIENT-SIDE · NO INSTALL REQUIRED</footer>
+
+</body>
+</html>

@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MINESWEEPER // SOLVER</title>
+<style>
+  :root{
+    --bg: #0c1108;
+    --panel-dim: #3a4a2a;
+    --olive: #8fd13a;
+    --amber: #ffb000;
+    --red: #ff4444;
+    --hidden: #1c2614;
+    --hidden-hi: #263218;
+    --revealed: #10160a;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    height:100%;
+    margin:0;
+    background:#050704;
+    font-family:'Courier New', monospace;
+    color:var(--olive);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    overflow:hidden;
+    -webkit-user-select:none; user-select:none;
+  }
+  .cab{
+    position:relative;
+    padding:26px;
+    border:2px solid var(--panel-dim);
+    border-radius:8px;
+    background:radial-gradient(ellipse at top, #141c0d 0%, #080a05 100%);
+    box-shadow: 0 0 50px rgba(143,209,58,0.12), inset 0 0 60px rgba(0,0,0,0.6);
+  }
+  .titlebar{
+    display:flex;
+    justify-content:space-between;
+    align-items:baseline;
+    margin-bottom:12px;
+    letter-spacing:2px;
+    font-size:13px;
+    color:var(--panel-dim);
+  }
+  .titlebar b{
+    color:var(--olive);
+    text-shadow:0 0 8px var(--olive);
+  }
+  #grid{
+    display:grid;
+    gap:2px;
+    background:var(--panel-dim);
+    border:1px solid var(--panel-dim);
+    padding:2px;
+  }
+  .cell{
+    width:26px;
+    height:26px;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    font-size:13px;
+    font-weight:bold;
+    background:var(--hidden);
+    cursor:pointer;
+    transition:background .1s;
+  }
+  .cell.hidden:hover{ background:var(--hidden-hi); }
+  .cell.revealed{ background:var(--revealed); cursor:default; }
+  .cell.flag{ color:var(--amber); }
+  .cell.mine{ background:var(--red); color:#1a0505; }
+  .cell.mine-hit{ background:var(--red); color:#fff; box-shadow:0 0 10px var(--red); }
+  .cell.ai-target{ box-shadow: inset 0 0 0 2px var(--amber); }
+  .n1{ color:#4aa8ff; } .n2{ color:#8fd13a; } .n3{ color:#ff6a4a; }
+  .n4{ color:#b06aff; } .n5{ color:#ffb000; } .n6{ color:#2ef1ff; }
+  .n7{ color:#ff4444; } .n8{ color:#aaaaaa; }
+  .hud{
+    display:flex;
+    justify-content:space-between;
+    margin-top:14px;
+    font-size:13px;
+    letter-spacing:1px;
+  }
+  .hud span{ color:var(--panel-dim); }
+  .hud b{ color:var(--amber); text-shadow:0 0 6px var(--amber); }
+  .controls{
+    margin-top:16px;
+    display:flex;
+    gap:10px;
+    justify-content:center;
+    flex-wrap:wrap;
+  }
+  button{
+    font-family:inherit;
+    background:transparent;
+    border:1px solid var(--panel-dim);
+    color:var(--olive);
+    padding:8px 16px;
+    letter-spacing:1.5px;
+    font-size:12px;
+    cursor:pointer;
+    border-radius:3px;
+    transition:all .15s ease;
+  }
+  button:hover{
+    background:var(--olive);
+    color:#0a0f06;
+    box-shadow:0 0 12px var(--olive);
+  }
+  button.active{
+    background:var(--amber);
+    color:#0a0f06;
+    border-color:var(--amber);
+    box-shadow:0 0 14px var(--amber);
+  }
+  .hint{
+    margin-top:10px;
+    text-align:center;
+    font-size:11px;
+    color:var(--panel-dim);
+    letter-spacing:1px;
+  }
+  .status{ font-size:12px; letter-spacing:1px; }
+  .blink{ animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink{ 50%{ opacity:0; } }
+</style>
+</head>
+<body>
+
+<div class="cab">
+  <div class="titlebar">
+    <span>SYS://<b>MINESWEEPER</b>_v1.0</span>
+    <span id="modeLabel">MODE: <b>MANUAL</b></span>
+  </div>
+  <div id="grid"></div>
+  <div class="hud">
+    <span>MINES <b id="mineCount">40</b></span>
+    <span class="status" id="status">READY<span class="blink">_</span></span>
+    <span>FLAGGED <b id="flagCount">0</b></span>
+  </div>
+  <div class="controls">
+    <button id="aiToggle">🤖 AI: OFF</button>
+    <button id="restart">⟲ NEW BOARD</button>
+    <button id="diffBtn">🎚 INTERMEDIATE</button>
+  </div>
+  <div class="hint">LEFT-CLICK REVEAL · RIGHT-CLICK FLAG</div>
+</div>
+
+<script>
+(function(){
+  const gridEl = document.getElementById('grid');
+  const mineCountEl = document.getElementById('mineCount');
+  const flagCountEl = document.getElementById('flagCount');
+  const statusEl = document.getElementById('status');
+  const modeLabel = document.getElementById('modeLabel');
+  const aiToggle = document.getElementById('aiToggle');
+  const restartBtn = document.getElementById('restart');
+  const diffBtn = document.getElementById('diffBtn');
+
+  const DIFFS = [
+    { label:'BEGINNER', rows:9, cols:9, mines:10 },
+    { label:'INTERMEDIATE', rows:16, cols:16, mines:40 },
+    { label:'EXPERT', rows:16, cols:30, mines:99 }
+  ];
+  let diffIdx = 1;
+
+  let ROWS, COLS, MINES;
+  let board; // board[r][c] = {mine, revealed, flagged, count}
+  let firstClick, gameOver, won, aiOn, aiTimer, cellEls, revealedCount;
+
+  function setupDom(){
+    ROWS = DIFFS[diffIdx].rows; COLS = DIFFS[diffIdx].cols; MINES = DIFFS[diffIdx].mines;
+    gridEl.style.gridTemplateColumns = `repeat(${COLS}, 26px)`;
+    gridEl.innerHTML = '';
+    cellEls = [];
+    for(let r=0;r<ROWS;r++){
+      const row = [];
+      for(let c=0;c<COLS;c++){
+        const div = document.createElement('div');
+        div.className = 'cell hidden';
+        div.addEventListener('click', ()=> onLeftClick(r,c));
+        div.addEventListener('contextmenu', (e)=>{ e.preventDefault(); onRightClick(r,c); });
+        gridEl.appendChild(div);
+        row.push(div);
+      }
+      cellEls.push(row);
+    }
+  }
+
+  function reset(){
+    setupDom();
+    board = Array.from({length:ROWS}, ()=> Array.from({length:COLS}, ()=>({mine:false, revealed:false, flagged:false, count:0})));
+    firstClick = true;
+    gameOver = false; won = false; revealedCount = 0;
+    mineCountEl.textContent = MINES;
+    flagCountEl.textContent = 0;
+    statusEl.innerHTML = 'READY<span class="blink">_</span>';
+    render();
+  }
+
+  function placeMines(avoidR, avoidC){
+    const avoid = new Set();
+    for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++){
+      const nr=avoidR+dr, nc=avoidC+dc;
+      if(nr>=0&&nr<ROWS&&nc>=0&&nc<COLS) avoid.add(nr+','+nc);
+    }
+    let placed = 0;
+    while(placed < MINES){
+      const r = Math.floor(Math.random()*ROWS);
+      const c = Math.floor(Math.random()*COLS);
+      if(avoid.has(r+','+c) || board[r][c].mine) continue;
+      board[r][c].mine = true;
+      placed++;
+    }
+    for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+      if(board[r][c].mine) continue;
+      let cnt = 0;
+      forEachNeighbor(r,c,(nr,nc)=>{ if(board[nr][nc].mine) cnt++; });
+      board[r][c].count = cnt;
+    }
+  }
+
+  function forEachNeighbor(r,c,fn){
+    for(let dr=-1;dr<=1;dr++) for(let dc=-1;dc<=1;dc++){
+      if(dr===0&&dc===0) continue;
+      const nr=r+dr, nc=c+dc;
+      if(nr>=0&&nr<ROWS&&nc>=0&&nc<COLS) fn(nr,nc);
+    }
+  }
+
+  function reveal(r,c){
+    const cell = board[r][c];
+    if(cell.revealed || cell.flagged) return;
+    cell.revealed = true;
+    revealedCount++;
+    if(cell.mine){
+      triggerLoss(r,c);
+      return;
+    }
+    if(cell.count === 0){
+      forEachNeighbor(r,c,(nr,nc)=> reveal(nr,nc));
+    }
+    checkWin();
+  }
+
+  function onLeftClick(r,c){
+    if(gameOver || (aiOn)) return;
+    doReveal(r,c);
+  }
+
+  function doReveal(r,c){
+    if(gameOver) return;
+    if(firstClick){
+      placeMines(r,c);
+      firstClick = false;
+      statusEl.innerHTML = 'CLEARING<span class="blink">_</span>';
+    }
+    reveal(r,c);
+    render();
+  }
+
+  function onRightClick(r,c){
+    if(gameOver || aiOn) return;
+    doFlag(r,c);
+  }
+
+  function doFlag(r,c){
+    const cell = board[r][c];
+    if(cell.revealed) return;
+    cell.flagged = !cell.flagged;
+    let flags = 0;
+    for(let rr=0;rr<ROWS;rr++) for(let cc=0;cc<COLS;cc++) if(board[rr][cc].flagged) flags++;
+    flagCountEl.textContent = flags;
+    render();
+  }
+
+  function triggerLoss(hr,hc){
+    gameOver = true;
+    for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+      if(board[r][c].mine) board[r][c].revealed = true;
+    }
+    statusEl.textContent = 'BOOM — press NEW BOARD';
+    render();
+    cellEls[hr][hc].classList.add('mine-hit');
+    stopAi();
+  }
+
+  function checkWin(){
+    if(revealedCount === ROWS*COLS - MINES){
+      gameOver = true; won = true;
+      statusEl.textContent = 'CLEARED — press NEW BOARD';
+      stopAi();
+    }
+  }
+
+  function render(){
+    for(let r=0;r<ROWS;r++){
+      for(let c=0;c<COLS;c++){
+        const cell = board[r][c];
+        const el = cellEls[r][c];
+        el.className = 'cell';
+        el.textContent = '';
+        if(cell.revealed){
+          el.classList.add('revealed');
+          if(cell.mine){
+            el.classList.add('mine');
+            el.textContent = '*';
+          } else if(cell.count > 0){
+            el.classList.add('n'+cell.count);
+            el.textContent = cell.count;
+          }
+        } else {
+          el.classList.add('hidden');
+          if(cell.flagged){
+            el.classList.add('flag');
+            el.textContent = '⚑';
+          }
+        }
+      }
+    }
+  }
+
+  // ---- AI solver: constraint deduction, fallback to safest-probability guess ----
+  function aiStep(){
+    if(gameOver || !aiOn) return;
+
+    if(firstClick){
+      const r = Math.floor(ROWS/2), c = Math.floor(COLS/2);
+      statusEl.innerHTML = 'AI OPENING MOVE<span class="blink">_</span>';
+      doReveal(r,c);
+      return;
+    }
+
+    // gather constraints from revealed numbered cells
+    const safeCells = new Set();
+    const mineCells = new Set();
+
+    for(let r=0;r<ROWS;r++){
+      for(let c=0;c<COLS;c++){
+        const cell = board[r][c];
+        if(!cell.revealed || cell.count === 0) continue;
+        let hiddenNbrs = [], flaggedCount = 0;
+        forEachNeighbor(r,c,(nr,nc)=>{
+          const n = board[nr][nc];
+          if(n.flagged) flaggedCount++;
+          else if(!n.revealed) hiddenNbrs.push(nr+','+nc);
+        });
+        if(hiddenNbrs.length === 0) continue;
+        const remaining = cell.count - flaggedCount;
+        if(remaining === 0){
+          hiddenNbrs.forEach(k => safeCells.add(k));
+        } else if(remaining === hiddenNbrs.length){
+          hiddenNbrs.forEach(k => mineCells.add(k));
+        }
+      }
+    }
+
+    if(mineCells.size > 0){
+      statusEl.innerHTML = 'FLAGGING MINE<span class="blink">_</span>';
+      const [r,c] = [...mineCells][0].split(',').map(Number);
+      doFlag(r,c);
+      return;
+    }
+    if(safeCells.size > 0){
+      statusEl.innerHTML = 'SAFE MOVE FOUND<span class="blink">_</span>';
+      const [r,c] = [...safeCells][0].split(',').map(Number);
+      doReveal(r,c);
+      return;
+    }
+
+    // no certain deduction: estimate probability per hidden bordering cell,
+    // pick the lowest-risk one (fallback to random hidden cell if no border info)
+    const candidates = new Map(); // key -> {sumProb, count}
+    for(let r=0;r<ROWS;r++){
+      for(let c=0;c<COLS;c++){
+        const cell = board[r][c];
+        if(!cell.revealed || cell.count === 0) continue;
+        let hiddenNbrs = [], flaggedCount = 0;
+        forEachNeighbor(r,c,(nr,nc)=>{
+          const n = board[nr][nc];
+          if(n.flagged) flaggedCount++;
+          else if(!n.revealed) hiddenNbrs.push(nr+','+nc);
+        });
+        if(hiddenNbrs.length === 0) continue;
+        const remaining = cell.count - flaggedCount;
+        const p = remaining / hiddenNbrs.length;
+        hiddenNbrs.forEach(k=>{
+          const e = candidates.get(k) || {sum:0,n:0};
+          e.sum += p; e.n += 1;
+          candidates.set(k, e);
+        });
+      }
+    }
+
+    let bestKey = null, bestP = 2;
+    for(const [k,v] of candidates){
+      const avgP = v.sum / v.n;
+      if(avgP < bestP){ bestP = avgP; bestKey = k; }
+    }
+    if(!bestKey){
+      // no border info at all: pick any hidden non-flagged cell
+      const allHidden = [];
+      for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++){
+        if(!board[r][c].revealed && !board[r][c].flagged) allHidden.push(r+','+c);
+      }
+      if(allHidden.length === 0) return;
+      bestKey = allHidden[Math.floor(Math.random()*allHidden.length)];
+    }
+    statusEl.innerHTML = 'GUESSING (' + Math.round(bestP*100) + '% risk)<span class="blink">_</span>';
+    const [r,c] = bestKey.split(',').map(Number);
+    doReveal(r,c);
+  }
+
+  function startAi(){
+    aiTimer = setInterval(aiStep, 260);
+  }
+  function stopAi(){
+    if(aiTimer) clearInterval(aiTimer);
+  }
+
+  aiToggle.addEventListener('click', ()=>{
+    aiOn = !aiOn;
+    aiToggle.textContent = aiOn ? '🤖 AI: ON' : '🤖 AI: OFF';
+    aiToggle.classList.toggle('active', aiOn);
+    modeLabel.innerHTML = 'MODE: <b>' + (aiOn ? 'AUTOSOLVE' : 'MANUAL') + '</b>';
+    stopAi();
+    if(aiOn && !gameOver) startAi();
+  });
+
+  restartBtn.addEventListener('click', ()=>{ stopAi(); reset(); if(aiOn) startAi(); });
+
+  diffBtn.addEventListener('click', ()=>{
+    diffIdx = (diffIdx+1) % DIFFS.length;
+    diffBtn.textContent = '🎚 ' + DIFFS[diffIdx].label;
+    stopAi();
+    reset();
+    if(aiOn) startAi();
+  });
+
+  aiOn = false;
+  reset();
+})();
+</script>
+</body>
+</html>

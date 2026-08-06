@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>PONG // VS CPU</title>
+<style>
+  :root{
+    --bg: #05080f;
+    --phosphor: #39d4ff;
+    --phosphor-dim: #14496b;
+    --amber: #ffb000;
+    --p1: #39ff6a;
+    --p2: #ff3b6a;
+  }
+  *{box-sizing:border-box;}
+  html,body{
+    height:100%;
+    margin:0;
+    background:var(--bg);
+    font-family:'Courier New', monospace;
+    color:var(--phosphor);
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    overflow:hidden;
+  }
+  .crt{
+    position:relative;
+    padding:28px;
+    border:2px solid var(--phosphor-dim);
+    border-radius:6px;
+    background:radial-gradient(ellipse at center, #081428 0%, #03060d 100%);
+    box-shadow: 0 0 40px rgba(57,212,255,0.15), inset 0 0 60px rgba(0,0,0,0.6);
+  }
+  .crt::before{
+    content:"";
+    position:absolute;
+    inset:0;
+    pointer-events:none;
+    background:repeating-linear-gradient(
+      to bottom,
+      rgba(0,0,0,0.15) 0px,
+      rgba(0,0,0,0.15) 1px,
+      transparent 2px,
+      transparent 3px
+    );
+    border-radius:6px;
+    mix-blend-mode:multiply;
+  }
+  .titlebar{
+    display:flex;
+    justify-content:space-between;
+    align-items:baseline;
+    margin-bottom:12px;
+    letter-spacing:2px;
+    font-size:13px;
+    color:var(--phosphor-dim);
+  }
+  .titlebar b{
+    color:var(--phosphor);
+    text-shadow:0 0 8px var(--phosphor);
+  }
+  canvas{
+    display:block;
+    background:var(--bg);
+    border:1px solid var(--phosphor-dim);
+  }
+  .hud{
+    display:flex;
+    justify-content:space-between;
+    margin-top:14px;
+    font-size:13px;
+    letter-spacing:1px;
+  }
+  .hud span{ color:var(--phosphor-dim); }
+  .hud b.you{ color:var(--p1); text-shadow:0 0 6px var(--p1); }
+  .hud b.cpu{ color:var(--p2); text-shadow:0 0 6px var(--p2); }
+  .controls{
+    margin-top:16px;
+    display:flex;
+    gap:10px;
+    justify-content:center;
+    flex-wrap:wrap;
+  }
+  button{
+    font-family:inherit;
+    background:transparent;
+    border:1px solid var(--phosphor-dim);
+    color:var(--phosphor);
+    padding:8px 16px;
+    letter-spacing:1.5px;
+    font-size:12px;
+    cursor:pointer;
+    border-radius:3px;
+    transition:all .15s ease;
+  }
+  button:hover{
+    background:var(--phosphor);
+    color:#03060d;
+    box-shadow:0 0 12px var(--phosphor);
+  }
+  button.active{
+    background:var(--phosphor);
+    color:#03060d;
+    box-shadow:0 0 14px var(--phosphor);
+  }
+  .hint{
+    margin-top:10px;
+    text-align:center;
+    font-size:11px;
+    color:var(--phosphor-dim);
+    letter-spacing:1px;
+  }
+  .blink{ animation: blink 1.1s steps(1) infinite; }
+  @keyframes blink{ 50%{ opacity:0; } }
+</style>
+</head>
+<body>
+
+<div class="crt">
+  <div class="titlebar">
+    <span>SYS://<b>PONG</b>_v1.0</span>
+    <span id="statusLabel">STATUS: <b id="statusText">READY</b></span>
+  </div>
+  <canvas id="game" width="480" height="360"></canvas>
+  <div class="hud">
+    <span>YOU <b class="you" id="p1score">0</b></span>
+    <span id="rally">RALLY <b id="rallyCount">0</b></span>
+    <span>CPU <b class="cpu" id="p2score">0</b></span>
+  </div>
+  <div class="controls">
+    <button id="cpuToggle">🤖 LEFT PADDLE: MANUAL</button>
+    <button id="restart">⟲ RESET MATCH</button>
+    <button id="speedBtn">⚡ SPEED: NORMAL</button>
+  </div>
+  <div class="hint">MOUSE / ARROW UP-DOWN / W-S TO MOVE LEFT PADDLE · FIRST TO 7 WINS</div>
+</div>
+
+<script>
+(function(){
+  const canvas = document.getElementById('game');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+
+  const p1scoreEl = document.getElementById('p1score');
+  const p2scoreEl = document.getElementById('p2score');
+  const rallyEl = document.getElementById('rallyCount');
+  const statusText = document.getElementById('statusText');
+  const cpuToggle = document.getElementById('cpuToggle');
+  const restartBtn = document.getElementById('restart');
+  const speedBtn = document.getElementById('speedBtn');
+
+  const PADDLE_W = 10, PADDLE_H = 70;
+  const BALL_SIZE = 8;
+  const WIN_SCORE = 7;
+
+  let leftY, rightY, ball, p1score, p2score, rally, running, leftIsAi;
+  const speeds = [ {label:'SLOW', mult:0.7}, {label:'NORMAL', mult:1}, {label:'FAST', mult:1.5} ];
+  let speedIdx = 1;
+  let baseSpeed = 4.2;
+
+  let leftTargetY = H/2; // for mouse control / ai target
+  let keys = {};
+
+  function reset(fullMatch){
+    leftY = H/2 - PADDLE_H/2;
+    rightY = H/2 - PADDLE_H/2;
+    if(fullMatch){
+      p1score = 0; p2score = 0;
+      p1scoreEl.textContent = p1score;
+      p2scoreEl.textContent = p2score;
+    }
+    rally = 0;
+    rallyEl.textContent = rally;
+    running = true;
+    statusText.innerHTML = 'RALLY<span class="blink">_</span>';
+    serveBall();
+  }
+
+  function serveBall(){
+    const dir = Math.random() < 0.5 ? -1 : 1;
+    const angle = (Math.random()*0.6 - 0.3); // slight vertical variance
+    const speed = baseSpeed * speeds[speedIdx].mult;
+    ball = {
+      x: W/2, y: H/2,
+      vx: dir * speed,
+      vy: speed * angle
+    };
+  }
+
+  function rectHit(ballX, ballY, paddleX, paddleY){
+    return ballX - BALL_SIZE/2 < paddleX + PADDLE_W &&
+           ballX + BALL_SIZE/2 > paddleX &&
+           ballY - BALL_SIZE/2 < paddleY + PADDLE_H &&
+           ballY + BALL_SIZE/2 > paddleY;
+  }
+
+  function step(){
+    if(!running) return;
+
+    // --- left paddle control ---
+    if(leftIsAi){
+      aiMoveLeft();
+    } else {
+      // keyboard
+      const paddleSpeed = 6.5;
+      if(keys['arrowup'] || keys['w']) leftTargetY -= paddleSpeed;
+      if(keys['arrowdown'] || keys['s']) leftTargetY += paddleSpeed;
+      leftY += (leftTargetY - (leftY+PADDLE_H/2)) * 0.35;
+    }
+    leftY = clamp(leftY, 0, H - PADDLE_H);
+
+    // --- right paddle: always CPU, tracks ball with imperfect reaction ---
+    const rightCenter = rightY + PADDLE_H/2;
+    const targetY = ball.x > W/2 ? ball.y : H/2; // only reacts seriously once ball crosses midline
+    const diff = targetY - rightCenter;
+    rightY += clamp(diff, -5.2 * speeds[speedIdx].mult, 5.2 * speeds[speedIdx].mult);
+    rightY = clamp(rightY, 0, H - PADDLE_H);
+
+    // --- ball movement ---
+    ball.x += ball.vx;
+    ball.y += ball.vy;
+
+    if(ball.y - BALL_SIZE/2 < 0){ ball.y = BALL_SIZE/2; ball.vy *= -1; }
+    if(ball.y + BALL_SIZE/2 > H){ ball.y = H - BALL_SIZE/2; ball.vy *= -1; }
+
+    // left paddle collision
+    if(ball.vx < 0 && rectHit(ball.x, ball.y, 14, leftY)){
+      ball.x = 14 + PADDLE_W + BALL_SIZE/2;
+      const rel = (ball.y - (leftY+PADDLE_H/2)) / (PADDLE_H/2);
+      const speed = Math.min(Math.hypot(ball.vx,ball.vy) * 1.05, 12);
+      ball.vx = Math.abs(speed * 0.9);
+      ball.vy = speed * rel;
+      rally++; rallyEl.textContent = rally;
+    }
+    // right paddle collision
+    if(ball.vx > 0 && rectHit(ball.x, ball.y, W-14-PADDLE_W, rightY)){
+      ball.x = W-14-PADDLE_W - BALL_SIZE/2;
+      const rel = (ball.y - (rightY+PADDLE_H/2)) / (PADDLE_H/2);
+      const speed = Math.min(Math.hypot(ball.vx,ball.vy) * 1.05, 12);
+      ball.vx = -Math.abs(speed * 0.9);
+      ball.vy = speed * rel;
+      rally++; rallyEl.textContent = rally;
+    }
+
+    // scoring
+    if(ball.x < -BALL_SIZE){
+      p2score++; p2scoreEl.textContent = p2score;
+      checkMatchEnd() || reset(false);
+    } else if(ball.x > W + BALL_SIZE){
+      p1score++; p1scoreEl.textContent = p1score;
+      checkMatchEnd() || reset(false);
+    }
+
+    draw();
+    requestAnimationFrame(step);
+  }
+
+  function checkMatchEnd(){
+    if(p1score >= WIN_SCORE || p2score >= WIN_SCORE){
+      running = false;
+      const winner = p1score > p2score ? 'YOU WIN' : 'CPU WINS';
+      statusText.textContent = winner;
+      return true;
+    }
+    return false;
+  }
+
+  // Simple predictive AI for left paddle (used only when toggled on)
+  function aiMoveLeft(){
+    let predictedY;
+    if(ball.vx < 0){
+      // simulate forward to predict where ball will cross paddle line, bouncing off walls
+      let sx = ball.x, sy = ball.y, svx = ball.vx, svy = ball.vy;
+      let guard = 0;
+      while(sx > 14 + PADDLE_W && guard < 400){
+        sx += svx; sy += svy;
+        if(sy < 0){ sy = -sy; svy *= -1; }
+        if(sy > H){ sy = 2*H - sy; svy *= -1; }
+        guard++;
+      }
+      predictedY = sy;
+    } else {
+      predictedY = H/2; // drift to center when ball moving away
+    }
+    const center = leftY + PADDLE_H/2;
+    const diff = predictedY - center;
+    leftY += clamp(diff, -5.4 * speeds[speedIdx].mult, 5.4 * speeds[speedIdx].mult);
+  }
+
+  function clamp(v,min,max){ return Math.max(min, Math.min(max,v)); }
+
+  function draw(){
+    ctx.fillStyle = '#05080f';
+    ctx.fillRect(0,0,W,H);
+
+    // center dashed line
+    ctx.strokeStyle = 'rgba(20,73,107,0.6)';
+    ctx.setLineDash([6,10]);
+    ctx.beginPath();
+    ctx.moveTo(W/2,0); ctx.lineTo(W/2,H);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // paddles
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = '#39ff6a';
+    ctx.shadowColor = '#39ff6a';
+    ctx.fillRect(14, leftY, PADDLE_W, PADDLE_H);
+
+    ctx.fillStyle = '#ff3b6a';
+    ctx.shadowColor = '#ff3b6a';
+    ctx.fillRect(W-14-PADDLE_W, rightY, PADDLE_W, PADDLE_H);
+
+    // ball
+    ctx.fillStyle = '#ffffff';
+    ctx.shadowColor = '#39d4ff';
+    ctx.shadowBlur = 10;
+    ctx.fillRect(ball.x-BALL_SIZE/2, ball.y-BALL_SIZE/2, BALL_SIZE, BALL_SIZE);
+    ctx.shadowBlur = 0;
+  }
+
+  // --- input ---
+  document.addEventListener('keydown', (e)=>{ keys[e.key.toLowerCase()] = true; });
+  document.addEventListener('keyup', (e)=>{ keys[e.key.toLowerCase()] = false; });
+
+  canvas.addEventListener('mousemove', (e)=>{
+    if(leftIsAi) return;
+    const rect = canvas.getBoundingClientRect();
+    const scaleY = H / rect.height;
+    leftTargetY = (e.clientY - rect.top) * scaleY;
+  });
+
+  cpuToggle.addEventListener('click', ()=>{
+    leftIsAi = !leftIsAi;
+    cpuToggle.textContent = leftIsAi ? '🤖 LEFT PADDLE: AI' : '🤖 LEFT PADDLE: MANUAL';
+    cpuToggle.classList.toggle('active', leftIsAi);
+  });
+
+  restartBtn.addEventListener('click', ()=> reset(true));
+
+  speedBtn.addEventListener('click', ()=>{
+    speedIdx = (speedIdx+1) % speeds.length;
+    speedBtn.textContent = '⚡ SPEED: ' + speeds[speedIdx].label;
+  });
+
+  leftIsAi = false;
+  reset(true);
+  requestAnimationFrame(step);
+})();
+</script>
+</body>
+</html>
